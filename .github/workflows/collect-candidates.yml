@@ -1,13 +1,16 @@
 name: Collect candidate articles (RSS, no AI)
 
-# 深夜2:00（JST）のClaudeルーティンより前に、候補記事のリード一覧を
+# 深夜2:00（JST）の原稿づくり（news-gas-collector）より前に、候補記事のリード一覧を
 # Google News RSSから機械的に集めておく。AIは一切使わないので費用ゼロ。
 # 詳細: scripts/collect_candidates.py / ROUTINE.md「候補記事の自動収集」
 
 on:
   schedule:
-    # 16:30 UTC = 1:30 JST（日本にサマータイムはないため常に固定）
-    - cron: "30 16 * * *"
+    # GitHubの定時実行は数時間以上遅れることがある（1:30 JSTの設定では、毎日2:00に間に合わなかった）。
+    # そのため前日のうちに3回動かす。どの回も「次の深夜2:00の分」を作り、新しい内容で上書きする。
+    - cron: "17 3 * * *"   # 12:17 JST
+    - cron: "17 8 * * *"   # 17:17 JST
+    - cron: "17 12 * * *"  # 21:17 JST
   workflow_dispatch: {}
 
 permissions:
@@ -42,6 +45,8 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "Collect candidate articles for $(TZ=Asia/Tokyo date +%Y-%m-%d)"
+            # 2:00より前に動けば今日、過ぎていれば明日の分（collect_candidates.py と同じ決め方）
+            git commit -m "Collect candidate articles for $(TZ=Asia/Tokyo date -d '+22 hours' +%Y-%m-%d)"
+            git pull --rebase origin claude/routine-djkjlu
             git push origin claude/routine-djkjlu
           fi

@@ -184,12 +184,17 @@ def format_candidate(c: Candidate) -> str:
     return f"- **{c.title}**（{source}, {date_str}）\n  {c.link}"
 
 
+def target_date(now: datetime) -> str:
+    """次の深夜2:00(JST)の原稿づくりで使われる日付。2:00を過ぎていたら翌日になる。"""
+    return (now.astimezone(JST) + timedelta(hours=22)).strftime("%Y-%m-%d")
+
+
 def main() -> None:
     now_utc = datetime.now(timezone.utc)
-    today_jst = datetime.now(JST).strftime("%Y-%m-%d")
+    target = target_date(now_utc)
 
     lines: list[str] = []
-    lines.append(f"# 候補記事リスト（自動収集・AI不使用） {today_jst}")
+    lines.append(f"# 候補記事リスト（自動収集・AI不使用） {target}")
     lines.append("")
     lines.append(
         "> ⚠️ これはGitHub ActionsがGoogle News RSSから機械的に集めた**未検証のリード一覧**です。"
@@ -216,7 +221,12 @@ def main() -> None:
 
     out_dir = Path("staging/candidates")
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{today_jst}.md"
+    out_path = out_dir / f"{target}.md"
+    # Google側に断られて（429/503）ほとんど取れない回がある。前の回の半分に満たなければ上書きしない
+    before = out_path.read_text(encoding="utf-8").count("\n- **") if out_path.exists() else 0
+    if total < before / 2:
+        print(f"候補が{total}件しか取れなかったので、前の回のリスト（{before}件）を残します")
+        return
     out_path.write_text("\n".join(lines), encoding="utf-8")
     print(f"\n書き出し完了: {out_path}（候補{total}件）")
 
