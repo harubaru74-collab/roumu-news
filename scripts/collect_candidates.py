@@ -30,6 +30,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from itertools import zip_longest
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -38,6 +39,7 @@ FRESHNESS_DAYS = 7
 REQUEST_TIMEOUT = 15
 SLEEP_BETWEEN_REQUESTS = 0.6
 MAX_ITEMS_PER_QUERY = 6
+MAX_ITEMS_PER_CATEGORY = 5  # Geminiが毎晩読む量を抑える
 USER_AGENT = (
     "Mozilla/5.0 (compatible; roumu-news-candidate-collector/1.0; "
     "+https://github.com/harubaru74-collab/roumu-news)"
@@ -163,9 +165,10 @@ def fetch_rss(query: str) -> list[Candidate]:
 def collect_category(queries: list[str], need_fresh: bool, now_utc: datetime) -> list[Candidate]:
     cutoff = now_utc - timedelta(days=FRESHNESS_DAYS)
     seen: set[str] = set()
-    results: list[Candidate] = []
+    groups: list[list[Candidate]] = []
     for q in queries:
         print(f"  検索中: {q}")
+        group: list[Candidate] = []
         for c in fetch_rss(q):
             key = c.dedup_key()
             if not key or key in seen:
@@ -173,17 +176,20 @@ def collect_category(queries: list[str], need_fresh: bool, now_utc: datetime) ->
             if need_fresh and c.pub_date is not None and c.pub_date < cutoff:
                 continue
             seen.add(key)
-            results.append(c)
+            group.append(c)
+        groups.append(group)
         time.sleep(SLEEP_BETWEEN_REQUESTS)
-    return results
+    # 検索語ごとに上位から1件ずつ順に取り、話題の幅を保ったまま上限まで残す
+    ranked = [c for row in zip_longest(*groups) for c in row if c is not None]
+    return ranked[:MAX_ITEMS_PER_CATEGORY]
 
 
 def format_candidate(c: Candidate) -> str:
     date_str = c.pub_date.astimezone(JST).strftime("%Y-%m-%d %H:%M") if c.pub_date else "掲載日不明"
     source = c.source or "出典不明"
-    # Google Newsのリンクは長く（リストの約3分の2）、Geminiは記事名で検索し直すので載せない
+    # リンクは長いが、記事の出典としてそのまま使われるので残す
     title = c.title.removesuffix(f" - {source}")
-    return f"- **{title}**（{source}, {date_str}）"
+    return f"- **{title}**（{source}, {date_str}）\n  {c.link}"
 
 
 def target_date(now: datetime) -> str:
