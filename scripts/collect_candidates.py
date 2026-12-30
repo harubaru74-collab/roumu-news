@@ -181,7 +181,9 @@ def collect_category(queries: list[str], need_fresh: bool, now_utc: datetime) ->
 def format_candidate(c: Candidate) -> str:
     date_str = c.pub_date.astimezone(JST).strftime("%Y-%m-%d %H:%M") if c.pub_date else "掲載日不明"
     source = c.source or "出典不明"
-    return f"- **{c.title}**（{source}, {date_str}）\n  {c.link}"
+    # Google Newsのリンクは長く（リストの約3分の2）、Geminiは記事名で検索し直すので載せない
+    title = c.title.removesuffix(f" - {source}")
+    return f"- **{title}**（{source}, {date_str}）"
 
 
 def target_date(now: datetime) -> str:
